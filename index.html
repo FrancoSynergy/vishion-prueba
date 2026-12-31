@@ -296,8 +296,9 @@ function termina(fondo, estado) {
   mostrarFirme();
 }
 function mostrarFirme() {
-  const f = S.ficha, antes = f && verFicha(f); E = firme; alSoltar(() => { if (!E) return;
+  const f = S.ficha, antes = f && verFicha(f); E = firme; alSoltar(() => { if (!E) return; const q = $('#vista [data-si]'), si = q && { ...q.dataset };
     document.activeElement && document.activeElement.id === 'busca' ? listar() : pintar(); // si está buscando, no se le saca el teclado
+    if (si) { const b = [...document.querySelectorAll('#vista [data-a]')].find(x => x.dataset.a === si.a && x.dataset.id === si.id); if (b) seguro(b) } // ni se le olvida que ya preguntó "¿Seguro?"
     if (f && $('#dlg').open && S.ficha === f && res(f) && verFicha(f) !== antes && !$('#form [data-si]')) { const y = $('#dlg').scrollTop; formVer(res(f)); $('#dlg').scrollTop = y }
   });
 }
@@ -350,6 +351,12 @@ const FONDO = {
   guardarGasto: { control: d => falta(d.depto && d.importe > 0, 'Falta el departamento o el importe.'), muestra(e, d) {
     if (!e.gastos.some(g => g.id === d.id)) e.gastos.push({ ...d, fecha: d.fecha || e.hoy, concepto: d.concepto || 'Otro', cargo: e.yo.quien });
   } },
+  borrarCobro: { muestra(e, d) {
+    const c = e.cobros.find(x => x.id === d.id); if (!c) return; e.cobros = e.cobros.filter(x => x !== c);
+    const r = e.reservas.find(x => x.id === c.reserva); if (!r) return; r.cobrado = (+r.cobrado || 0) - (+c.importe || 0); r.saldo = (+r.total || 0) - r.cobrado;
+    e.avisos.forEach(a => { if (a.id === r.id && a.tipo === 'deuda') a.titulo = r.nombre + ' debe ' + $$(r.saldo) }); // si vuelve a faltar la seña, ese aviso lo trae el servidor
+  } },
+  borrarGasto: { muestra(e, d) { e.gastos = e.gastos.filter(g => g.id !== d.id) } },
   guardarServicio: { control(d) {
     falta(d.servicio, 'Falta el nombre del servicio.'); falta(d.auto === 'Sí' || d.activo === 'No' || d.dia >= 1 && d.dia <= 31, 'Poné el día del mes en que suele vencer (1 a 31).');
     falta(!E.servicios.some(x => x.id !== d.id && x.depto === d.depto && x.servicio === d.servicio), `Ese servicio ya está cargado en ${d.depto}.`);
@@ -707,18 +714,25 @@ function salir() { // cerrar sin guardar: si había algo escrito, se puede retom
 let fallidos = [];
 function marcarG() {
   const x = $('#guarda'), d = $('#dlg'), f = fallidos[0]; if (!x) return; const donde = d.open ? d : document.body; if (x.parentNode !== donde) donde.prepend(x); x.hidden = !guardando && !f; x.classList.toggle('mal', !!f);
-  const h = f ? `<span><b>No se guardó</b><small>${esc([f.t, f.sobre].filter(Boolean).join(', '))}</small></span>${tecla(fallidos.length > 1 ? `Revisar (${fallidos.length})` : 'Revisar', 'revisarG')}` : '<span>Guardando…</span>';
+  const h = f ? `<span><b>${f.otra ? 'No se borró' : 'No se guardó'}</b><small>${esc([f.t, f.sobre].filter(Boolean).join(', '))}</small></span>${tecla(fallidos.length > 1 ? `Revisar (${fallidos.length})` : 'Revisar', 'revisarG')}` : '<span>Guardando…</span>';
   if (x.dataset.h !== h) { x.innerHTML = h; x.dataset.h = h }
 }
 function deFondo(p, b) { // b: el formulario tal como se mandó
   marcarG();
   p.then(() => { marcarG(); if (!$('#toast').hidden && $('#toast button')) return; // hay un aviso que espera respuesta: no se lo tapa
-    b.nueva && res(b.nueva) ? toast('Reserva guardada', 'Ver', () => res(b.nueva) && ($('#dlg').open ? 0 : formVer(res(b.nueva)))) : toast(esDemo ? 'Listo (en la demo no se guarda)' : 'Guardado');
+    b.nueva && res(b.nueva) ? toast('Reserva guardada', 'Ver', () => res(b.nueva) && ($('#dlg').open ? 0 : formVer(res(b.nueva)))) : toast(esDemo ? 'Listo (en la demo no se guarda)' : b.listo || 'Guardado');
   }, e => { if (e.message !== FALTA) fallidos.push({ ...b, error: e.message }); marcarG() });
 }
 function revisarG() { // vuelve a abrir lo que no se guardó, con lo escrito. Si hay otro formulario abierto, al terminar se vuelve a ese
-  const f = fallidos.shift(); if (!f) return; const encima = $('#dlg').open; if (encima) dentro();
+  const f = fallidos.shift(); if (!f) return; if (f.otra) { marcarG(); return toast(f.error, 'Reintentar', f.otra) } // un borrado no tiene formulario
+  const encima = $('#dlg').open; if (encima) dentro();
   S = f.s; S.enviar = f.enviar; S.sucio = true; S.encima = encima; $('#form').replaceChildren(...f.nodos); if (!adentro()) $('#form .atr')?.remove(); abrirDlg(); $('#dlg').scrollTop = f.y; marcarG(); error(Error(f.error));
+}
+// Se ve borrado enseguida. Si no se pudo, vuelve a aparecer y queda el aviso
+function borrar(accion, id) {
+  const c = accion === 'borrarCobro' && E.cobros.find(x => x.id === id), g = accion === 'borrarGasto' && E.gastos.find(x => x.id === id), x = c || g; if (!x) return;
+  const p = pedir(accion, { id }), f = c && S.ficha === c.reserva && $('#dlg').open && res(S.ficha); if (f) { const y = $('#dlg').scrollTop; formVer(f); $('#dlg').scrollTop = y }
+  deFondo(p, { listo: c ? 'Cobro borrado' : 'Gasto borrado', t: (c ? 'Cobro de ' : 'Gasto de ') + $$(x.importe), sobre: c ? (res(c.reserva) || {}).nombre : g.concepto, otra: () => borrar(accion, id) });
 }
 addEventListener('beforeunload', e => { if (guardando || fallidos.length) e.preventDefault() });
 function seguir() { const b = borrador; if (!b) return; if ($('#dlg').open && S.ficha) dentro(); borrador = null; S = b.s; S.enviar = b.enviar; $('#form').replaceChildren(...b.nodos); if (!adentro()) $('#form .atr')?.remove(); const ok = $('#ok'); if (ok) ok.disabled = false; $('#toast').hidden = true; abrirDlg(); $('#dlg').scrollTop = b.y }
@@ -966,7 +980,7 @@ const HACER = {
   ver: b => formVer(res(b.dataset.id)), cobrar: b => formCobrar(res(b.dataset.id)), pagar: b => formPagar(fac(b.dataset.id)), irPagar: b => formPagar(fac(b.dataset.id), true), linkPago: b => formLink(E.servicios.find(s => s.id === b.dataset.id)),
   copiar: async b => { const v = b.dataset.v; toast(await copiarTexto(v) ? 'Copiado: ' + v : 'No se pudo copiar. El número es ' + v) }, fecha: b => formFactura(fac(b.dataset.id)), factura: () => formFactura(), gasto: b => formGasto(b.dataset.c), servicio: b => formServicio(E.servicios.find(s => s.id === b.dataset.id), b.dataset.d), ajustes: () => formAjustes(), cerrar: salir, revisarG: () => revisarG(),
   omitir: b => hacer(b, 'omitirFactura', { id: b.dataset.id }, 'Listo, este mes no se avisa', () => pedir('deshacerPago', { id: b.dataset.id }).then(() => toast('Volvió a pendiente')).catch(e => toast(e.message))), deshacer: b => hacer(b, 'deshacerPago', { id: b.dataset.id }, 'Volvió a pendiente'),
-  borrarGasto: b => seguro(b) && hacer(b, 'borrarGasto', { id: b.dataset.id }, 'Gasto borrado'), borrarCobro: b => seguro(b) && hacer(b, 'borrarCobro', { id: b.dataset.id }, 'Cobro borrado'),
+  borrarGasto: b => seguro(b) && borrar('borrarGasto', b.dataset.id), borrarCobro: b => seguro(b) && borrar('borrarCobro', b.dataset.id),
   cancelar: b => seguro(b) && hacer(b, 'cancelarReserva', { id: b.dataset.id }, 'Reserva cancelada'), renombrar: b => hacer(b, 'renombrarDepto', { viejo: b.dataset.v, nuevo: b.previousElementSibling.value }, 'Nombre cambiado'),
   depto: b => { S.sucio = true; S.depto = b.dataset.v; $('#deps').innerHTML = filtros('depto', S.depto) }, op: b => { S.sucio = true; S[b.dataset.k] = b.dataset.v; marcar(b) }
 };
@@ -984,7 +998,7 @@ function irA(v) { // Hoy es la raíz: desde cualquier sección, atrás vuelve ah
   if (v === vista) { if (N.pila.length > 1) N.a(1); if (v === 'calendario' && dia !== E.hoy) irDia(E.hoy); return scrollTo({ top: 0, behavior: 'smooth' }) }
   const y = scrollY; if (v === 'hoy') return N.a(0); if (N.pila.length) N.a(1); else N.entra(() => { vista = 'hoy'; pintar(); scrollTo(0, y) }); vista = v; pintar(); scrollTo(0, 0);
 }
-async function hacer(b, accion, datos, listo, revierte) { b.disabled = true; const s = S; try { if (accion === 'renombrarDepto') filtro = ''; await pedir(accion, datos); if (accion === 'renombrarDepto') { b.disabled = false; b.dataset.v = datos.nuevo } else if ($('#dlg').open && s === S) { if (accion === 'borrarCobro' && S.ficha) { const y = $('#dlg').scrollTop; formVer(res(S.ficha)); $('#dlg').scrollTop = y } else accion === 'quitarPersona' ? unoAtras(cerrarDlg) : cerrarDlg() } toast(listo, revierte && 'Deshacer', revierte) } catch (e) { b.disabled = false; if (e.message === FALTA) return; $('#dlg').open ? error(e) : toast(e.message) } }
+async function hacer(b, accion, datos, listo, revierte) { b.disabled = true; const s = S; try { if (accion === 'renombrarDepto') filtro = ''; await pedir(accion, datos); if (accion === 'renombrarDepto') { b.disabled = false; b.dataset.v = datos.nuevo } else if ($('#dlg').open && s === S) accion === 'quitarPersona' ? unoAtras(cerrarDlg) : cerrarDlg(); toast(listo, revierte && 'Deshacer', revierte) } catch (e) { b.disabled = false; if (e.message === FALTA) return; $('#dlg').open ? error(e) : toast(e.message) } }
 const error = e => { const x = $('#err'); if (x) { x.textContent = e.message; x.hidden = false; x.scrollIntoView({ block: 'nearest' }) } };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) HACER[b.dataset.a](b) });
 $('#form').addEventListener('input', e => {
