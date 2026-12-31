@@ -305,22 +305,21 @@ function mostrarFirme() {
  * Lo que el servidor deja para después de guardar, sin que nadie espere: traer los datos como quedaron en la planilla y rehacer los eventos del calendario.
  * Van por afuera de la cola, para no demorar al próximo guardado. Si falla no se avisa: lo importante ya se guardó y se completa la próxima vez que se abre.
  */
-let traer = false, agendar = false, reloj = 0;
+let traer = false, agendar = false, agendando = false, reloj = 0;
 function despues(r) {
   if (r.guardado) traer = true; if (r.porAgendar || r.estado && r.estado.porAgendar) agendar = true;
   if (!enVuelo && (traer || agendar)) { clearTimeout(reloj); reloj = setTimeout(completar, traer ? 0 : 1000) }
 }
 async function completar() {
   clearTimeout(reloj); if (enVuelo || !llave) return; // con otro guardado en camino, sigue cuando termine
-  const con = llave, n = pedidos;
+  const con = llave, n = pedidos; if (agendar) mandarAgenda(); // a la vez que los datos: traerlos tarda, y el calendario no tiene por qué esperarlos
   if (traer) {
     traer = false; let r; try { r = await enviar('estado', {}) } catch { traer = true; return } // sin señal: queda para el próximo guardado
     if (con !== llave) return; if (n !== pedidos) { traer = true; if (!enVuelo) completar(); return } // se guardó algo mientras tanto: esto ya es viejo
-    if (!r.estado) return; firme = r.estado; mostrarFirme(); if (r.estado.porAgendar) agendar = true;
+    if (!r.estado) return; firme = r.estado; mostrarFirme(); if (r.estado.porAgendar && !agendando) mandarAgenda();
   }
-  if (agendar) mandarAgenda();
 }
-function mandarAgenda() { const con = llave; agendar = false; enviar('sincronizar', {}).then(r => { if (con === llave && r.r && r.r.quedan) despues({ porAgendar: r.r.quedan }) }, () => {}) }
+function mandarAgenda() { const con = llave; agendar = false; agendando = true; enviar('sincronizar', {}).finally(() => agendando = false).then(r => { if (con === llave && r.r && r.r.quedan) despues({ porAgendar: r.r.quedan }) }, () => {}) }
 document.addEventListener('visibilitychange', () => { if (document.hidden && agendar && llave && !enVuelo) mandarAgenda() }); // se va de la app: que el calendario no quede para mañana
 const verFicha = id => JSON.stringify([{ ...res(id), evento: '' }, E.cobros.filter(c => c.reserva === id)]);
 // Redibujar justo mientras se toca un botón haría perder ese toque: se espera a que suelte
