@@ -321,7 +321,7 @@ async function completar() {
 }
 function mandarAgenda() { const con = llave; agendar = false; agendando = true; enviar('sincronizar', {}).finally(() => agendando = false).then(r => { if (con === llave && r.r && r.r.quedan) despues({ porAgendar: r.r.quedan }) }, () => {}) }
 document.addEventListener('visibilitychange', () => { if (document.hidden && agendar && llave && !enVuelo) mandarAgenda() }); // se va de la app: que el calendario no quede para mañana
-const verFicha = id => JSON.stringify([{ ...res(id), evento: '' }, E.cobros.filter(c => c.reserva === id)]);
+const verFicha = id => JSON.stringify([{ ...res(id), evento: '', eventoSale: '' }, E.cobros.filter(c => c.reserva === id)]);
 // Redibujar justo mientras se toca un botón haría perder ese toque: se espera a que suelte
 let dedo = false, espera = null; const alSoltar = f => { if (dedo) espera = f; else f() };
 addEventListener('pointerdown', () => dedo = true, true); ['pointerup', 'pointercancel'].forEach(x => addEventListener(x, () => setTimeout(() => { dedo = false; const f = espera; espera = null; f && f() }, 60), true));
