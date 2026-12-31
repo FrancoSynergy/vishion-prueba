@@ -312,11 +312,11 @@ function despues(r) {
 }
 async function completar() {
   clearTimeout(reloj); if (enVuelo || !llave) return; // con otro guardado en camino, sigue cuando termine
-  const con = llave, n = pedidos; if (agendar) mandarAgenda(); // a la vez que los datos: traerlos tarda, y el calendario no tiene por qué esperarlos
+  const con = llave, n = pedidos, ya = agendar; if (ya) mandarAgenda(); // a la vez que los datos: traerlos tarda, y el calendario no tiene por qué esperarlos
   if (traer) {
     traer = false; let r; try { r = await enviar('estado', {}) } catch { traer = true; return } // sin señal: queda para el próximo guardado
     if (con !== llave) return; if (n !== pedidos) { traer = true; if (!enVuelo) completar(); return } // se guardó algo mientras tanto: esto ya es viejo
-    if (!r.estado) return; firme = r.estado; mostrarFirme(); if (r.estado.porAgendar && !agendando) mandarAgenda();
+    if (!r.estado) return; firme = r.estado; mostrarFirme(); if (r.estado.porAgendar && !ya && !agendando) mandarAgenda(); // si ya se pidió, estos datos salieron antes de que terminara
   }
 }
 function mandarAgenda() { const con = llave; agendar = false; agendando = true; enviar('sincronizar', {}).finally(() => agendando = false).then(r => { if (con === llave && r.r && r.r.quedan) despues({ porAgendar: r.r.quedan }) }, () => {}) }
